@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28 - `Exec` runs in the context and namespace you set
+
+### Fixed
+
+- **`Kubectl.Exec` ignored every common setting and could run the command in the wrong cluster or namespace** (#18). The flags for `Context`, `Namespace`, `ImpersonateUser`, `ImpersonateGroups`, `Verbosity` and `RequestTimeout` were placed after `--`. kubectl stops reading flags there, so it used the kubeconfig's current context and default namespace, and passed the flags to the command in the container as extra arguments:
+
+  ```
+  before: kubectl exec billing-api -c api -- dotnet Migrate.dll --context prod-cluster -n billing
+  after:  kubectl exec billing-api -c api --context prod-cluster -n billing -- dotnet Migrate.dll
+  ```
+
+  If a pod with the same name existed in the default target, the command ran there and the build passed. `Kubeconfig`, `Container`, `Stdin` and `Tty` were not affected, and neither were the other verbs.
+
+  **Who is affected:** every use of `Kubectl.Exec` in 0.1.x and 0.2.0 that sets one of those settings.
+
+  **After upgrading:** the command runs where the settings say. Check what earlier `Exec` steps did: they ran in the current context and default namespace of the kubeconfig in use, not in the ones you set. If you worked around this by switching the current context or the default namespace first, or by making the command tolerate the extra arguments, you can remove that.
+
+- **`Kubectl.Exec` with `SetDryRun` or `SetOutput` now fails instead of running the command** (#18). `kubectl exec` has neither flag. Both also went to the command in the container, so a "dry run" ran the command for real. kubectl now exits 1 with `unknown flag: --dry-run` or `unknown shorthand flag: 'o' in -o`, and runs nothing. Remove the setting from the `Exec` call.
+
+### Added
+
+- `KubectlSettingsBase.BuildTrailingArguments()`, a protected virtual method that returns nothing by default. A settings class of your own that passes a command through after `--` should return `--` and the command from it, not from `BuildVerbArguments()`.
+
 ## [0.2.0] - 2026-11-20 - .NET 11 in, .NET 8 and .NET 9 out
 
 ### Changed

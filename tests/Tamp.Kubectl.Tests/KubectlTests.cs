@@ -399,6 +399,120 @@ public sealed class KubectlTests
         Assert.Contains("new2", plan.Arguments);
     }
 
+    [Fact]
+    public void Exec_Context_Namespace_Container_Precede_DashDash()
+    {
+        var plan = Kubectl.Exec(FakeTool(), s => s
+            .SetContext("prod-cluster")
+            .SetNamespace("billing")
+            .SetPod("billing-api")
+            .SetContainer("api")
+            .SetCommand("dotnet", "Migrate.dll"));
+
+        Assert.Equal(
+            new[] { "exec", "billing-api", "-c", "api", "--context", "prod-cluster", "-n", "billing", "--", "dotnet", "Migrate.dll" },
+            plan.Arguments);
+    }
+
+    [Fact]
+    public void Exec_Every_Setting_Precedes_DashDash_And_Command_Is_The_Tail()
+    {
+        // The command carries kubectl-looking flags and a "--" of its own: they stay where they are.
+        var plan = Kubectl.Exec(FakeTool(), s => WithCommonFlags(s
+            .SetPod("billing-api")
+            .SetContainer("api")
+            .SetStdin().SetTty()
+            .SetCommand("tool", "-n", "5", "--", "--context", "x")));
+
+        Assert.Equal(
+            new[] { "exec", "billing-api", "-c", "api", "-i", "-t" }
+                .Concat(CommonFlags)
+                .Concat(new[] { "--", "tool", "-n", "5", "--", "--context", "x" }),
+            plan.Arguments);
+    }
+
+    [Fact]
+    public void Exec_DryRun_And_Output_Reach_Kubectl_Not_The_Command()
+    {
+        // kubectl exec has neither flag and refuses both; after "--" the command would run for real.
+        var plan = Kubectl.Exec(FakeTool(), s => s
+            .SetPod("p")
+            .SetDryRun(KubectlDryRunStrategy.Client)
+            .SetOutput("json")
+            .SetCommand("rm-everything"));
+
+        Assert.Equal(new[] { "exec", "p", "--dry-run=client", "-o", "json", "--", "rm-everything" }, plan.Arguments);
+    }
+
+    [Fact]
+    public void Exec_ObjectInit_Identical_To_Fluent()
+    {
+        var fluent = Kubectl.Exec(FakeTool(), s => s
+            .SetPod("p").SetContext("prod").SetNamespace("billing").SetCommand("ls", "-la"));
+
+        var settings = new KubectlExecSettings { Pod = "p", Context = "prod", Namespace = "billing" };
+        settings.Command.AddRange(new[] { "ls", "-la" });
+        var objInit = Kubectl.Exec(FakeTool(), settings);
+
+        Assert.Equal(new[] { "exec", "p", "--context", "prod", "-n", "billing", "--", "ls", "-la" }, objInit.Arguments);
+        Assert.Equal(fluent.Arguments, objInit.Arguments);
+    }
+
+    // ============================== common flags, every other verb ==============================
+
+    private static readonly string[] CommonFlags =
+    {
+        "--context", "prod-cluster", "-n", "billing", "--as", "jane", "--as-group", "g1", "--as-group", "g2",
+        "-v=6", "--request-timeout=30s",
+    };
+
+    private static T WithCommonFlags<T>(T s) where T : KubectlSettingsBase => s
+        .SetContext("prod-cluster")
+        .SetNamespace("billing")
+        .SetImpersonateUser("jane")
+        .AddImpersonateGroup("g1").AddImpersonateGroup("g2")
+        .SetVerbosity(6)
+        .SetRequestTimeout(TimeSpan.FromSeconds(30));
+
+    public static TheoryData<string, string[]> VerbsWithoutPassthrough => new()
+    {
+        { "apply", new[] { "apply", "-f", "a.yaml" } },
+        { "get", new[] { "get", "pods", "a" } },
+        { "delete", new[] { "delete", "pods", "a" } },
+        { "describe", new[] { "describe", "pods", "a" } },
+        { "rollout status", new[] { "rollout", "status", "deployment/a" } },
+        { "rollout restart", new[] { "rollout", "restart", "deployment/a" } },
+        { "rollout undo", new[] { "rollout", "undo", "deployment/a" } },
+        { "port-forward", new[] { "port-forward", "svc/a", "8080:80" } },
+        { "logs", new[] { "logs", "a" } },
+        { "scale", new[] { "scale", "deployment/a", "--replicas=2" } },
+        { "set image", new[] { "set", "image", "deployment/a", "c=i:1" } },
+    };
+
+    [Theory]
+    [MemberData(nameof(VerbsWithoutPassthrough))]
+    public void Common_Flags_Follow_The_Verb_Arguments_With_No_DashDash(string verb, string[] verbArguments)
+    {
+        var tool = FakeTool();
+        var plan = verb switch
+        {
+            "apply" => Kubectl.Apply(tool, s => WithCommonFlags(s.AddFile("a.yaml"))),
+            "get" => Kubectl.Get(tool, s => WithCommonFlags(s.SetResource("pods").AddName("a"))),
+            "delete" => Kubectl.Delete(tool, s => WithCommonFlags(s.SetResource("pods").AddName("a"))),
+            "describe" => Kubectl.Describe(tool, s => WithCommonFlags(s.SetResource("pods").AddName("a"))),
+            "rollout status" => Kubectl.RolloutStatus(tool, s => WithCommonFlags(s.SetResource("deployment/a"))),
+            "rollout restart" => Kubectl.RolloutRestart(tool, s => WithCommonFlags(s.SetResource("deployment/a"))),
+            "rollout undo" => Kubectl.RolloutUndo(tool, s => WithCommonFlags(s.SetResource("deployment/a"))),
+            "port-forward" => Kubectl.PortForward(tool, s => WithCommonFlags(s.SetResource("svc/a").AddPortMapping(8080, 80))),
+            "logs" => Kubectl.Logs(tool, s => WithCommonFlags(s.SetResource("a"))),
+            "scale" => Kubectl.Scale(tool, s => WithCommonFlags(s.SetResource("deployment/a").SetReplicas(2))),
+            "set image" => Kubectl.SetImage(tool, s => WithCommonFlags(s.SetResource("deployment/a").SetContainerImage("c", "i:1"))),
+            _ => throw new ArgumentOutOfRangeException(nameof(verb), verb, "No plan for this verb."),
+        };
+
+        Assert.Equal(verbArguments.Concat(CommonFlags), plan.Arguments);
+    }
+
     // ============================== scale ==============================
 
     [Fact]
