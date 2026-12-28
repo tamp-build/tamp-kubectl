@@ -481,7 +481,7 @@ public sealed class KubectlExecSettings : KubectlSettingsBase
     /// <summary>Allocate a TTY (<c>-t</c>) — usually combined with <see cref="Stdin"/>.</summary>
     public bool Tty { get; set; }
 
-    /// <summary>Command + arguments to execute. Required (at least the command). Emitted after <c>--</c>.</summary>
+    /// <summary>Command + arguments to execute. Required (at least the command). Emitted after <c>--</c>, at the end of the command line.</summary>
     public List<string> Command { get; } = new();
 
     protected override void Validate()
@@ -499,6 +499,10 @@ public sealed class KubectlExecSettings : KubectlSettingsBase
         if (!string.IsNullOrEmpty(Container)) { yield return "-c"; yield return Container!; }
         if (Stdin) yield return "-i";
         if (Tty) yield return "-t";
+    }
+
+    protected override IEnumerable<string> BuildTrailingArguments()
+    {
         yield return "--";
         foreach (var arg in Command) yield return arg;
     }

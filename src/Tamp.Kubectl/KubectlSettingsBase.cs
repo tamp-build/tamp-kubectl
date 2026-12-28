@@ -75,8 +75,18 @@ public abstract class KubectlSettingsBase
     /// <summary>Suppress confirmation prompts where kubectl asks for them (<c>--request-timeout</c> isn't this; this is a behavioral default for non-prompted use).</summary>
     public TimeSpan? RequestTimeout { get; set; }
 
-    /// <summary>Subclasses produce the verb name + per-verb positionals + per-verb flags.</summary>
+    /// <summary>
+    /// Subclasses produce the verb name + per-verb positionals + per-verb flags. The common flags
+    /// are appended after these, so do not emit <c>--</c> here: kubectl stops parsing flags at
+    /// <c>--</c>. Return it from <see cref="BuildTrailingArguments"/> instead.
+    /// </summary>
     protected abstract IEnumerable<string> BuildVerbArguments();
+
+    /// <summary>
+    /// Arguments that must end the command line, after the common flags: <c>--</c> and what follows
+    /// it, on verbs that pass a command through. Default: none.
+    /// </summary>
+    protected virtual IEnumerable<string> BuildTrailingArguments() => Array.Empty<string>();
 
     /// <summary>Subclasses extending the secret list (override on verbs that carry sensitive material).</summary>
     protected virtual IEnumerable<Secret> BuildSecrets() => Array.Empty<Secret>();
@@ -113,6 +123,9 @@ public abstract class KubectlSettingsBase
         if (!string.IsNullOrEmpty(Output)) { args.Add("-o"); args.Add(Output!); }
         if (Verbosity is int v) { args.Add($"-v={v.ToString(System.Globalization.CultureInfo.InvariantCulture)}"); }
         if (RequestTimeout is TimeSpan rt) { args.Add($"--request-timeout={FormatGoDuration(rt)}"); }
+
+        // Last: kubectl reads nothing after "--" as its own flag.
+        args.AddRange(BuildTrailingArguments());
 
         // KUBECONFIG flows as an env var, not as --kubeconfig, so the path stays out of argv.
         var env = new Dictionary<string, string>(EnvironmentVariables);

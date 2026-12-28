@@ -60,7 +60,7 @@ class Build : TampBuild
 | `Kubectl.RolloutUndo` | `kubectl rollout undo <resource>` | Optional `--to-revision`. |
 | `Kubectl.PortForward` | `kubectl port-forward <resource> <ports>` | String or `(int local, int remote)` mappings; `--address`; `--pod-running-timeout`. |
 | `Kubectl.Logs` | `kubectl logs <pod-or-resource>` | Container / all-containers, follow, tail, previous, since, timestamps, label selector. |
-| `Kubectl.Exec` | `kubectl exec <pod> -- <command>` | Container, stdin (`-i`), tty (`-t`), command list. |
+| `Kubectl.Exec` | `kubectl exec <pod> [flags] -- <command>` | Container, stdin (`-i`), tty (`-t`), command list. The common settings go before `--`; the command is always last. `kubectl exec` has no `--dry-run` or `-o`, and refuses to run with either. |
 | `Kubectl.Scale` | `kubectl scale <resource> --replicas N` | Optional compare-and-set via `--current-replicas`; timeout. |
 | `Kubectl.SetImage` | `kubectl set image <resource> <container>=<image>` | Multiple container/image pairs; `--all`; label selector. |
 
